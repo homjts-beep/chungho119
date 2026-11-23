@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="ko"><head><meta charset="utf-8">
-<meta name="theme-color" content="#0b6bcb"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>케어마스터 콜 리스트</title>
 <style>
 :root{--bg:#f4f6f9;--card:#fff;--tx:#1b2430;--sub:#667085;--ln:#e2e8f0;--pri:#0b6bcb;--ok:#12805c;--wa:#b45309;--no:#c0392b;--okbg:#dcf5ea;--wabg:#fdf0d5;--nobg:#fde4e1;--grbg:#eceff4;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
@@ -186,17 +186,11 @@ dialog::backdrop{background:rgba(0,0,0,.5)}dialog form{display:grid;gap:8px}
  <div><div class="lab">문자 문구 ({고객명} {시간} {내이름})</div><textarea id="sSms" oninput="S.sms=this.value;save()" style="min-height:110px"></textarea></div>
  <div><div class="lab">Gemini API 키 (캡처 인식용 · 이 기기에만 저장, 백업 파일에는 포함 안 됨)</div><input id="sKey" type="password" oninput="try{localStorage.setItem('cm_gkey',this.value.trim())}catch(e){}"></div>
  <div><div class="lab">Gemini 모델 (직접 입력하거나 목록에서 선택 · 기본값 models/gemini-3.8-flash)</div><input id="sMod" list="mList" placeholder="models/gemini-3.8-flash" oninput="try{localStorage.setItem('cm_gmodel',this.value.trim())}catch(e){}"></div>
+ <div><div class="lab">🔥 Firebase 실시간 연동 설정 (현재 chungho-bad7d 자동 연결됨 · 변경 시만 입력)</div><textarea id="sFb" placeholder='기본 연결됨 (chungho-bad7d)' style="min-height:66px;font-size:12px" oninput="saveFbCfg(this.value)"></textarea><button type="button" onclick="location.reload()">🔄 Firebase 설정 적용(새로고침)</button></div>
  <div class="grid2"><div><div class="lab">기본 소요(분)</div><input id="sDur" inputmode="numeric" oninput="S.dur=+this.value||30;save()"></div><div><div class="lab">이동 여유(분)</div><input id="sBuf" inputmode="numeric" oninput="S.buf=this.value?+this.value:20;save()"></div></div>
  <datalist id="mList"><option value="models/gemini-3.8-flash"><option value="models/gemini-2.5-flash"><option value="models/gemini-2.5-pro"></datalist>
  <label class="row" style="min-height:44px"><input type="checkbox" id="sDash" style="width:28px;min-height:28px" onchange="S.noDash=this.checked;save()"> 전화번호 복사할 때 하이픈(-) 빼기</label>
- <details id="fbBox" style="border:1px solid var(--ln);border-radius:10px;padding:8px 10px"><summary style="min-height:44px;display:flex;align-items:center;font-weight:700">☁ 실시간 공유 (스마트폰·PC 연동)</summary>
-  <div style="display:grid;gap:8px">
-   <div class="lab">Firebase 설정 코드 붙여넣기 (apiKey, projectId 등이 들어 있는 부분)</div>
-   <textarea id="fbCfg" style="min-height:110px" placeholder='apiKey: "AIza...", authDomain: "...", projectId: "...", appId: "..."'></textarea>
-   <div class="grid2"><div><div class="lab">이메일</div><input id="fbEm" type="email" autocomplete="username"></div><div><div class="lab">비밀번호</div><input id="fbPw" type="password" autocomplete="current-password" placeholder="저장됨이면 비워도 됨"></div></div>
-   <div class="row"><button class="p" style="flex:1" onclick="fbConnect()">연결·로그인</button><button style="flex:1" onclick="fbDisconnect()">연결 끊기</button></div>
-   <div id="fbSt" style="font-size:13px;color:var(--sub);white-space:pre-wrap"></div>
-  </div></details>
+ <button class="p" onclick="syncAll();toast('클라우드로 전체 동기화를 시작했습니다')">☁ 지금 클라우드로 전체 업로드/동기화</button>
  <button onclick="dedupeAll()">🧹 완전 중복 정리 (이름·주소·계약번호·제품명 같은 건)</button>
  <button class="p" onclick="shareBackup()">📤 카톡으로 전체 공유 (일정·고객 모든 정보)</button>
  <button onclick="restoreBak()">🛟 자동 백업에서 복구</button>
@@ -266,22 +260,149 @@ dialog::backdrop{background:rgba(0,0,0,.5)}dialog form{display:grid;gap:8px}
  <textarea id="gTx" placeholder="Gemini 답변을 여기에 붙여넣기" style="min-height:160px"></textarea>
  <div class="row"><button style="flex:1" onclick="dGem.close()">닫기</button><button class="p" style="flex:1" onclick="importGem()">③ 가져오기</button></div>
 </form></dialog>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <script>
-const KEY="caremaster_v21";let FS=null,FAUTH=null,SYNCED=new Map(),syncT=null,FBST="",FB1=true;
+const KEY="caremaster_v21";
 const TAGS=["오전 선호","오후 2시 이후","현관 비번 확인 필요","관리실 경유","주차 불가"];
 const DEF_SMS="안녕하세요, 청호나이스 케어마스터 {내이름}입니다. {고객명} 고객님({시간} 예정) 댁 매트리스 무료 살균 케어 방문 일정 안내차 연락드렸습니다.";
-const DEF_TM="안녕하세요, 청호나이스 케어마스터 {내이름}입니다. {고객명} 고객님 되시나요?\n\n현재 사용 중이신 매트리스 무료 살균 케어 방문 일정 때문에 연락드렸습니다. 잠시 통화 괜찮으실까요?\n\n- 희망하시는 방문 날짜와 시간이 있으신가요? (기록된 희망시간: {시간})\n- 방문 시 약 30~40분 소요됩니다.\n- 확정되면 안내 문자를 보내드리겠습니다.";
+const DEF_TM="안녕하세요, 청호나이스 케어마스터 {내이름}입니다. {고객명} 고객님 되시나요?
+
+현재 사용 중이신 매트리스 무료 살균 케어 방문 일정 때문에 연락드렸습니다. 잠시 통화 괜찮으실까요?
+
+- 희망하시는 방문 날짜와 시간이 있으신가요? (기록된 희망시간: {시간})
+- 방문 시 약 30~40분 소요됩니다.
+- 확정되면 안내 문자를 보내드리겠습니다.";
 let S={name:"정태석",sms:DEF_SMS,tm:DEF_TM,items:[],filter:"all",view:"list"};
 try{const r=localStorage.getItem(KEY);if(r)S=Object.assign(S,JSON.parse(r))}catch(e){}
-let DB=null,pend=new Set(),busy=false,dirty=false,cfgT=null;
-function mirror(){lsave();schedSnap();bakMaybe();schedSync()}
-function save(){mirror();if(DB){clearTimeout(cfgT);cfgT=setTimeout(()=>DB.doc("cfg/main").set({name:S.name,sms:S.sms,tm:S.tm}).catch(()=>{}),600)}}
+/* ===== Firebase 실시간 동기화 설정 (chungho-bad7d 기본 연결 완료) ===== */
+const FB_CFG_DEFAULT = {
+  apiKey: "AIzaSyCWnkHIsDljTZuH8-_UmJDOqbsFIzg4ZZg",
+  authDomain: "chungho-bad7d.firebaseapp.com",
+  projectId: "chungho-bad7d",
+  storageBucket: "chungho-bad7d.firebasestorage.app",
+  messagingSenderId: "740747623509",
+  appId: "1:740747623509:web:44450c7a3ff38e1183a8dc"
+};
+function getFbCfg(){
+ try{
+  const raw=(localStorage.getItem("cm_fbcfg")||"").trim();
+  if(raw){
+   if(raw.startsWith("{"))return JSON.parse(raw);
+   const m=k=>{const r=raw.match(new RegExp(k+'\s*:\s*["']([^"']+)["']'));return r?r[1]:""};
+   if(m("apiKey")&&m("projectId"))return{apiKey:m("apiKey"),authDomain:m("authDomain")||(m("projectId")+".firebaseapp.com"),projectId:m("projectId"),storageBucket:m("storageBucket"),messagingSenderId:m("messagingSenderId"),appId:m("appId")};
+  }
+ }catch(e){}
+ return FB_CFG_DEFAULT;
+}
+function saveFbCfg(v){
+ try{localStorage.setItem("cm_fbcfg",(v||"").trim())}catch(e){}
+}
+
+let DB=null,pend=new Set(),busy=false,dirty=false,cfgT=null,fbReady=false,fbSyncT="";
+function mirror(){lsave();schedSnap();bakMaybe()}
+function save(){mirror();if(DB){clearTimeout(cfgT);cfgT=setTimeout(()=>DB.doc("cfg/main").set({name:S.name,sms:S.sms,tm:S.tm,dur:S.dur||30,buf:S.buf??20,noDash:!!S.noDash,ts:Date.now()},{merge:true}).catch(()=>{}),600)}}
 function put(id){pend.add(id);{const t=find(id);if(t)t.ts=Date.now()}mirror();if(!DB)return;if(!busy)flush()}
-async function flush(){busy=true;while(pend.size){const id=[...pend][0];pend.delete(id);const it=find(id);try{const r=DB.collection("cust").doc(String(id));if(it)await r.set(it);else await r.delete()}catch(e){setSync("저장 실패 — 이 기기에만 저장됨")}}busy=false}
+function syncAll(){if(!DB)return;S.items.forEach(i=>{i.ts=i.ts||Date.now();pend.add(i.id)});if(!busy)flush()}
+async function flush(){
+ busy=true;
+ while(pend.size){
+  const id=[...pend][0];pend.delete(id);
+  const it=find(id);
+  try{
+   const r=DB.collection("cust").doc(String(id));
+   if(it){const clean=JSON.parse(JSON.stringify(it));await r.set(clean,{merge:true})}
+   else await r.delete();
+   fbSyncT=new Date().toLocaleTimeString("ko-KR");
+   setSync(bkLine());
+  }catch(e){
+   pend.add(id);
+   fbSyncT="⚠ 클라우드 저장 실패";
+   setSync(bkLine());
+   break;
+  }
+ }
+ busy=false;
+}
 function setSync(t){$("sync").textContent=t}
 let pendingR=false;
-document.addEventListener("focusout",()=>setTimeout(()=>{if(pendingR&&!document.activeElement.closest("#list")){pendingR=false;render()}},200));
-function initDb(){setSync(bkLine());setTimeout(()=>{try{if(localStorage.getItem("cm_fb"))fbStart()}catch(e){}},300)}
+document.addEventListener("focusout",()=>setTimeout(()=>{if(pendingR&&!document.activeElement.closest("#list")&&!detOpen()){pendingR=false;render()}},200));
+function reqRender(){
+ const a=document.activeElement;
+ if(a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)){pendingR=true;return}
+ render();
+}
+function initDb(){
+ setSync(bkLine());
+ const cfg=getFbCfg();if(typeof firebase==="undefined"||!cfg.apiKey||cfg.apiKey.startsWith("여기에_")){
+  fbSyncT="⚠ Firebase 설정 전 (이 기기에만 저장)";
+  setSync(bkLine());
+  return;
+ }
+ try{
+  if(!firebase.apps.length)firebase.initializeApp(cfg);
+  DB=firebase.firestore();
+  DB.enablePersistence({synchronizeTabs:true}).catch(()=>{});
+  fbReady=true;
+  fbSyncT="🔄 클라우드 연결 중...";
+  setSync(bkLine());
+
+  let firstSnap=true;
+  DB.collection("cust").onSnapshot(snap=>{
+   if(snap.metadata.hasPendingWrites)return;
+   const rMap=new Map();
+   snap.forEach(doc=>{const d=doc.data();if(d&&d.id!==undefined)rMap.set(String(d.id),d)});
+
+   if(firstSnap&&rMap.size===0&&S.items.length>0){
+    firstSnap=false;
+    syncAll();
+    fbSyncT="☁ 기존 데이터 클라우드 업로드 중...";
+    setSync(bkLine());
+    return;
+   }
+   firstSnap=false;
+
+   let changed=false;
+   const lMap=new Map(S.items.map(i=>[String(i.id),i]));
+   const next=[];
+   rMap.forEach((r,k)=>{
+    if(pend.has(r.id)||pend.has(Number(k))){
+     const loc=lMap.get(k);if(loc)next.push(loc);return;
+    }
+    const loc=lMap.get(k);
+    if(!loc){next.push(r);changed=true}
+    else if((r.ts||0)>(loc.ts||0)){next.push(r);changed=true}
+    else{next.push(loc)}
+   });
+   lMap.forEach((loc,k)=>{if(!rMap.has(k)&&(pend.has(loc.id)||pend.has(Number(k))))next.push(loc)});
+   if(next.length!==S.items.length)changed=true;
+
+   if(changed){
+    next.sort((a,b)=>(a.ord||0)-(b.ord||0));
+    S.items=next;
+    LAST=JSON.stringify(S.items);
+    lsave();
+    reqRender();
+   }
+   fbSyncT="☁ 실시간 연동됨 "+new Date().toLocaleTimeString("ko-KR");
+   setSync(bkLine());
+  },err=>{
+   fbSyncT="⚠ 동기화 오류("+(err.code||"연결확인")+")";
+   setSync(bkLine());
+  });
+
+  DB.doc("cfg/main").onSnapshot(doc=>{
+   if(doc.metadata.hasPendingWrites||!doc.exists)return;
+   const c=doc.data();if(!c)return;
+   let u=false;
+   ["name","sms","tm","dur","buf","noDash"].forEach(k=>{if(c[k]!==undefined&&S[k]!==c[k]){S[k]=c[k];u=true}});
+   if(u){lsave();reqRender()}
+  });
+ }catch(e){
+  fbSyncT="⚠ Firebase 초기화 오류";
+  setSync(bkLine());
+ }
+}
 function toggleView(){S.view=S.view==="time"?"list":"time";mirror();render()}
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
@@ -289,12 +410,10 @@ function toast(m){const t=$("toast");t.textContent=m;t.classList.add("s");clearT
 function copy(txt,msg){const done=()=>toast(msg);
  if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(txt).then(done,()=>fb())}else fb();
  function fb(){const a=document.createElement("textarea");a.value=txt;document.body.appendChild(a);a.select();try{document.execCommand("copy");done()}catch(e){toast("복사 실패: 직접 선택해 주세요")}a.remove()}}
-/* OCR 보정 */
 const fixContract=v=>v.replace(/[OoＯ]/g,"0").replace(/[lI|]/g,"1").replace(/\D/g,"").slice(0,20);
 function fixPhone(v){let d=v.replace(/[OoＯ]/g,"0").replace(/\D/g,"");if(d.length===11)return d.replace(/(\d{3})(\d{4})(\d{4})/,"$1-$2-$3");if(d.length===10)return d.replace(/(\d{2,3})(\d{3,4})(\d{4})/,"$1-$2-$3");return v.replace(/[OoＯ]/g,"0")}
 function fixTime(v){v=v.replace(/[OoＯ]/g,"0").replace(/[.\s·]/g,":").replace(/:+/g,":");const d=v.replace(/\D/g,"");if(!v.includes(":")&&d.length===4)return d.slice(0,2)+":"+d.slice(2);return v}
 function fixDate(v){v=v.replace(/[OoＯ]/g,"0").replace(/[./\s]/g,"-").replace(/-+/g,"-");const d=v.replace(/\D/g,"");if(!v.includes("-")&&d.length===4)return d.slice(0,2)+"-"+d.slice(2);return v}
-/* 렌더 */
 const stLab={none:"미통화",ok:"약속확정",wa:"부재중",re:"재통화",no:"거절"};
 const stCls={none:"",ok:"ok",wa:"wa",re:"wa",no:"no"};
 function render(){renderChips();renderChips2();renderCal();updCmp();detSync();
@@ -349,7 +468,8 @@ function gm(){try{return localStorage.getItem("cm_gmodel")||DEF_MODEL}catch(e){r
 function gmPath(){let m=gm().trim()||DEF_MODEL;if(!m.startsWith("models/"))m="models/"+m;return m}
 function toB64(f){return new Promise((res,rej)=>{const u=URL.createObjectURL(f),im=new Image();im.onload=()=>{try{const m=2400,k=Math.min(1,m/Math.max(im.width,im.height)),c=document.createElement("canvas");c.width=Math.round(im.width*k);c.height=Math.round(im.height*k);c.getContext("2d").drawImage(im,0,0,c.width,c.height);URL.revokeObjectURL(u);res(c.toDataURL("image/jpeg",.92).split(",")[1])}catch(e){rej(e)}};im.onerror=()=>{URL.revokeObjectURL(u);rej(new Error("사진을 읽을 수 없습니다(HEIC 등 미지원 형식). JPG/PNG 캡처로 시도하세요"))};im.src=u})}
 function showStat(m,k){const d=$("capStat");d.className="cs "+(k||"info");d.style.display="flex";d.innerHTML="";const sp=document.createElement("span");sp.textContent=m;sp.style.whiteSpace="pre-wrap";const x=document.createElement("button");x.textContent="✕";x.onclick=()=>{d.style.display="none"};d.append(sp,x)}
-function pickCap(){showStat("사진 선택창을 여는 중… 선택창이 열리지 않으면 이 화면에서는 사진 선택이 막힌 것입니다. 🤖 Gemini 붙여넣기 또는 ＋ 고객 추가를 이용하세요.","info");try{$("fCap").click()}catch(e){showStat("사진 선택창을 열 수 없습니다: "+(e.message||e)+"\n🤖 Gemini 붙여넣기 또는 ＋ 고객 추가로 입력하세요.","err")}}
+function pickCap(){showStat("사진 선택창을 여는 중… 선택창이 열리지 않으면 이 화면에서는 사진 선택이 막힌 것입니다. 🤖 Gemini 붙여넣기 또는 ＋ 고객 추가를 이용하세요.","info");try{$("fCap").click()}catch(e){showStat("사진 선택창을 열 수 없습니다: "+(e.message||e)+"
+🤖 Gemini 붙여넣기 또는 ＋ 고객 추가로 입력하세요.","err")}}
 function errMsg(e){if(!e)return"알 수 없는 오류";if(e.name==="AbortError")return"응답 시간 초과(60초). 사진 수를 줄이거나 다시 시도하세요";const m=String(e.message||e);if(/high demand|overloaded|UNAVAILABLE/i.test(m))return"Gemini 서버가 혼잡합니다(일시적). 잠시 후 다시 시도하세요";if(/quota|RESOURCE_EXHAUSTED/i.test(m))return"Gemini 사용 한도를 초과했습니다";if(/API key|API_KEY/i.test(m))return"API 키가 올바르지 않습니다. 설정에서 다시 입력하세요";if(/Failed to fetch|NetworkError|Load failed/i.test(m))return"인터넷 연결 또는 접속 차단 문제입니다";return m}
 const FALLBACK="models/gemini-2.5-flash";
 let BADM=false;
@@ -378,7 +498,8 @@ async function capUp0(el){const files=[...(el.files||[])];try{el.value=""}catch(
  try{
   if(!files.length){showStat("선택된 사진이 없습니다.","err");return}
   showStat("이미지 분석 중… (0/"+files.length+"장)","info");
-  if(!gk()){showStat("Gemini API 키가 없어 자동 인식을 할 수 없습니다.\n⚙ 설정에서 키를 입력하거나, ＋ 고객 추가 / 🤖 Gemini 붙여넣기로 직접 입력하세요.","err");return}
+  if(!gk()){showStat("Gemini API 키가 없어 자동 인식을 할 수 없습니다.
+⚙ 설정에서 키를 입력하거나, ＋ 고객 추가 / 🤖 Gemini 붙여넣기로 직접 입력하세요.","err");return}
   let added=0,dup=0;const fail=[];const have=new Set(S.items.map(dk4));
   const prompt='첨부 이미지는 청호나이스 NSS 앱의 "목표계정처리 목록" 캡처입니다. 보이는 모든 행(고객)을 위에서 아래 순서로 추출해 JSON 배열로만 출력하세요. 이미지는 긴 목록의 일부 조각일 수 있으니 위아래가 잘려 읽을 수 없는 행은 건너뛰세요. 행 번호(예: 16.)는 계약번호가 아닙니다. 날짜·시간이 목록에 없으면 빈 문자열로 두세요. 각 항목: {"date":"MM-DD","time":"HH:MM","product":"제품명","contract":"계약번호 숫자만(자릿수 그대로, 보이는 대로 전부)","addr":"상세주소 전체","name":"고객명"}. 읽을 수 없는 값은 빈 문자열. 고객명과 주소는 사진에 보이는 글자를 한 글자씩 그대로 옮기고 추측하거나 고치지 마세요.';
   showStat("사진 준비 중…","info");const jobs=[];
@@ -401,11 +522,18 @@ async function capUp0(el){const files=[...(el.files||[])];try{el.value=""}catch(
   res.forEach(arr=>(Array.isArray(arr)?arr:[]).forEach(r=>{const c=fixContract(String(r.contract||"")),key=dkv(r.name,r.addr,c,r.product);if(have.has(key)){dup++;return}have.add(key);
    S.items.push({id:Date.now()+Math.floor(Math.random()*99999),ord:Date.now()+added,date:fixDate(String(r.date||""))||IMP.date,time:fixTime(String(r.time||"")),name:String(r.name||""),phone:"",addr:String(r.addr||""),product:String(r.product||""),contract:c,st:"none",calls:0,memo:"",visit:"",acct:IMP.acct?IMP.acct:((!fixDate(String(r.date||""))&&!fixTime(String(r.time||"")))?"1회케어계정":defAcct()),dur:30,sale:""});vet(S.items[S.items.length-1]);put(S.items[S.items.length-1].id);added++}));
   render();
-  const tail=fail.length?"\n\n⚠ 실패 "+fail.length+"건\n"+fail.join("\n")+"\n(모델: "+gmPath()+")\n수동 입력은 ＋ 고객 추가, 또는 🤖 Gemini 붙여넣기를 이용하세요.":"";
+  const tail=fail.length?"
+
+⚠ 실패 "+fail.length+"건
+"+fail.join("
+")+"
+(모델: "+gmPath()+")
+수동 입력은 ＋ 고객 추가, 또는 🤖 Gemini 붙여넣기를 이용하세요.":"";
   if(added)showStat("✅ "+added+"건 추가"+(dup?" · 중복 "+dup+"건 제외":"")+(!IMP.acct&&S.items.filter(i=>i.acct==="1회케어계정"&&!i.date&&!i.time).length?" · 날짜·시간이 없는 고객은 1회케어계정으로 분류":"")+". 계약번호·주소를 확인·수정하세요."+tail,fail.length?"err":"ok");
   else if(fail.length)showStat("❌ 인식에 실패했습니다."+tail,"err");
   else showStat("인식된 고객이 없습니다"+(dup?" (이미 등록된 "+dup+"건)":"")+". 사진이 목록 화면인지 확인하거나 ＋ 고객 추가로 입력하세요.","err");
- }catch(e){showStat("❌ 처리 중 오류: "+errMsg(e)+"\n＋ 고객 추가 또는 🤖 Gemini 붙여넣기로 입력하세요.","err")}
+ }catch(e){showStat("❌ 처리 중 오류: "+errMsg(e)+"
+＋ 고객 추가 또는 🤖 Gemini 붙여넣기로 입력하세요.","err")}
 }
 
 const GEM_PROMPT='첨부한 이미지는 청호나이스 NSS 앱의 "목표계정처리 목록" 캡처입니다. 보이는 모든 행(고객)을 위에서 아래 순서로 추출해서 JSON 배열로만 출력하세요(설명 없이). 각 항목: {"date":"MM-DD","time":"HH:MM","product":"제품명","contract":"계약번호 숫자만(보이는 자릿수 그대로)","addr":"상세주소 전체","name":"고객명"}. 읽을 수 없는 값은 빈 문자열로 두세요. 고객명과 주소는 사진에 보이는 글자를 한 글자씩 그대로 옮기고 추측하거나 고치지 마세요. 이미지가 여러 장이면 겹치는 행은 한 번만 넣으세요.';
@@ -422,11 +550,6 @@ function defAcct(){return S.acct||"목표계정"}
 function setAcct(a){S.acct=a;S.chkOnly=false;mirror();render()}
 let IMP={acct:"",date:""},VIS=[],SELM=false;const SEL=new Set();S.q="";S.cat=S.cat||"";
 function saveImp(){IMP={acct:$("gAc").value,date:fixDate($("gDt").value.trim())}}
-function toTiles(f){return new Promise((res,rej)=>{const u=URL.createObjectURL(f),im=new Image();im.onload=()=>{try{const W=im.width,H=im.height,out=[];
- const draw=(sy,sh,tw)=>{const k=tw/W,c=document.createElement("canvas");c.width=Math.round(W*k);c.height=Math.round(sh*k);const x=c.getContext("2d");x.imageSmoothingQuality="high";x.drawImage(im,0,sy,W,sh,0,0,c.width,c.height);return c.toDataURL("image/jpeg",.72).split(",")[1]};
- if(H/W<=2.8){out.push(draw(0,H,Math.round(W*Math.min(1,1600/Math.max(W,H)))))}
- else{const tw=Math.min(1000,Math.max(750,W*2)),th=Math.round(4200/(tw/W)),ov=Math.round(th*.05);for(let y=0;y<H;y+=th-ov){const h=Math.min(th,H-y);out.push(draw(y,h,tw));if(y+h>=H)break}}
- URL.revokeObjectURL(u);res(out)}catch(e){rej(e)}};im.onerror=()=>{URL.revokeObjectURL(u);rej(new Error("사진을 읽을 수 없습니다(HEIC 등 미지원 형식). JPG/PNG로 시도하세요"))};im.src=u})}
 function catOk(i){return !S.cat||(S.cat==="hot"?i.hot:S.cat==="plan"?i.sale==="상담예정":i.sale==="계약완료")}
 function qOk(i){const q=(S.q||"").trim().toLowerCase();return !q||[i.name,i.phone,i.addr,i.contract,i.product,i.memo,i.sale,i.acct,i.hot?"가망높음 가망":"",i.date,i.time].join(" ").toLowerCase().includes(q)}
 function setCat(k){S.cat=S.cat===k?"":k;render()}
@@ -444,10 +567,11 @@ let LAST=JSON.stringify(S.items),UNDO=[],REDO=[],HOLD=0,snapT=null;
 function schedSnap(){clearTimeout(snapT);snapT=setTimeout(snap,120)}
 function snap(){clearTimeout(snapT);if(HOLD>0)return;const c=JSON.stringify(S.items);if(c!==LAST){UNDO.push(LAST);REDO.length=0;LAST=c}updUR()}
 function updUR(){const u=$("bUn"),r=$("bRe");if(!u)return;u.textContent="↶ "+UNDO.length;r.textContent="↷ "+REDO.length;u.disabled=!UNDO.length;r.disabled=!REDO.length;u.style.opacity=UNDO.length?1:.45;r.style.opacity=REDO.length?1:.45}
-function applyItems(j){S.items=JSON.parse(j);LAST=j;try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}render();bcnt();updUR()}
+function applyItems(j){const prevIds=new Set(S.items.map(i=>i.id));S.items=JSON.parse(j);LAST=j;const curIds=new Set(S.items.map(i=>i.id));prevIds.forEach(id=>{if(!curIds.has(id))pend.add(id)});S.items.forEach(i=>{i.ts=Date.now();pend.add(i.id)});try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}if(DB&&!busy)flush();render();bcnt();updUR()}
 function undo(){snap();if(!UNDO.length){toast("되돌릴 작업이 없습니다");return}REDO.push(LAST);applyItems(UNDO.pop());toast("직전 작업을 되돌렸습니다 (남은 "+UNDO.length+"단계)")}
 function redo(){snap();if(!REDO.length){toast("다시 살릴 작업이 없습니다");return}UNDO.push(LAST);applyItems(REDO.pop());toast("되돌린 작업을 다시 실행했습니다")}
-function bulkDel(){if(!SEL.size){toast("먼저 고객을 선택하세요");return}const n=SEL.size;if(!confirm(n+"건을 삭제할까요?\n(↶ 되돌리기로 복구할 수 있습니다)"))return;S.items=S.items.filter(i=>!SEL.has(i.id));SEL.clear();mirror();render();bcnt();toast(n+"건 삭제 · ↶ 되돌리기로 복구 가능")}
+function bulkDel(){if(!SEL.size){toast("먼저 고객을 선택하세요");return}const n=SEL.size;if(!confirm(n+"건을 삭제할까요?
+(↶ 되돌리기로 복구할 수 있습니다)"))return;const delIds=[...SEL];S.items=S.items.filter(i=>!SEL.has(i.id));SEL.clear();delIds.forEach(id=>pend.add(id));mirror();if(DB&&!busy)flush();render();bcnt();toast(n+"건 삭제 · ↶ 되돌리기로 복구 가능")}
 document.addEventListener("keydown",e=>{if(!(e.ctrlKey||e.metaKey))return;const t=e.target&&e.target.tagName;if(t==="INPUT"||t==="TEXTAREA"||t==="SELECT")return;const k=e.key.toLowerCase();if(k==="z"&&!e.shiftKey){e.preventDefault();undo()}else if(k==="y"||(k==="z"&&e.shiftKey)){e.preventDefault();redo()}});
 updUR();
 const EXP=new Set(),OPEN=new Set();if(S.compact===undefined)S.compact=innerWidth<700;
@@ -464,7 +588,8 @@ function cmp(it,n){const id=it.id,w=(conflicts(it).length?" ⚠":"")+(it.chk?" �
  <div class="row"><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600">${esc(it.phone)||"전화번호 없음"}</span><button onclick="event.stopPropagation();qedit(${id})">✏</button><button class="call" onclick="event.stopPropagation();dial(${id})">📞</button></div></div>`}
 function dkv(n,a,c,p){return [n,a,c,p].map(x=>String(x||"").replace(/\s/g,"").toLowerCase()).join("|")}
 function dk4(i){return dkv(i.name,i.addr,i.contract,i.product)}
-function dedupeAll(){const m=new Map(),sc=i=>(i.phone?1:0)+(i.memo?1:0)+(i.st!=="none"?2:0)+(i.calls?1:0)+(i.sale?1:0)+(i.hot?1:0);S.items.forEach(i=>{const k=dk4(i),o=m.get(k);if(!o||sc(i)>sc(o))m.set(k,i)});const keep=new Set(m.values()),n=S.items.length-keep.size;if(!n){toast("완전 중복이 없습니다");return}if(!confirm(n+"건의 완전 중복을 삭제할까요?\n(상태·전화번호·메모가 입력된 쪽을 남기고, ↶ 되돌리기로 복구할 수 있습니다)"))return;S.items=S.items.filter(i=>keep.has(i));mirror();render();toast(n+"건 중복 삭제")}
+function dedupeAll(){const m=new Map(),sc=i=>(i.phone?1:0)+(i.memo?1:0)+(i.st!=="none"?2:0)+(i.calls?1:0)+(i.sale?1:0)+(i.hot?1:0);S.items.forEach(i=>{const k=dk4(i),o=m.get(k);if(!o||sc(i)>sc(o))m.set(k,i)});const keep=new Set(m.values()),n=S.items.length-keep.size;if(!n){toast("완전 중복이 없습니다");return}if(!confirm(n+"건의 완전 중복을 삭제할까요?
+(상태·전화번호·메모가 입력된 쪽을 남기고, ↶ 되돌리기로 복구할 수 있습니다)"))return;const rem=S.items.filter(i=>!keep.has(i)).map(i=>i.id);S.items=S.items.filter(i=>keep.has(i));rem.forEach(id=>pend.add(id));mirror();if(DB&&!busy)flush();render();toast(n+"건 중복 삭제")}
 let EID=null;
 function qedit(id){const i=find(id);EID=id;$("eN").value=i.name||"";$("eP").value=i.phone||"";$("eA").value=i.addr||"";$("eD").value=i.date||"";$("eT").value=i.time||"";$("dEd").showModal()}
 function saveEd(){const i=find(EID);if(!i)return;const od=i.date,ot=i.time;i.name=$("eN").value.trim();i.phone=fixPhone($("eP").value.trim());i.addr=$("eA").value.trim();i.date=fixDate($("eD").value.trim());i.time=fixTime($("eT").value.trim());
@@ -477,8 +602,9 @@ let bakT=0;
 function bakMaybe(){if(!S.items.length)return;const n=Date.now();if(n-bakT<300000)return;bakT=n;try{const o=localStorage.getItem(KEY+"_bak");if(o)localStorage.setItem(KEY+"_bak2",o);localStorage.setItem(KEY+"_bak",JSON.stringify({t:n,items:S.items}))}catch(e){}}
 function readBak(k){try{return JSON.parse(localStorage.getItem(KEY+k)||"null")}catch(e){return null}}
 const fmtT=t=>new Date(t).toLocaleString("ko-KR",{month:"numeric",day:"numeric",hour:"numeric",minute:"2-digit"});
-function bkLine(){return (FBST?FBST+" · ":"")+"💾 실시간 자동 저장됨"+(LSAVE?" "+new Date(LSAVE).toLocaleTimeString("ko-KR"):"")+" · "+(S.lastBackup?"마지막 파일 백업 "+fmtT(S.lastBackup):"⚠ 파일 백업 아직 없음(설정에서 백업)")}
-function restoreBak(){for(const k of ["_bak","_bak2"]){const b=readBak(k);if(b&&b.items&&b.items.length&&confirm("자동 백업("+fmtT(b.t)+", "+b.items.length+"건)으로 복구할까요?\n현재 고객 목록이 이 백업으로 바뀝니다. (↶ 되돌리기 가능)")){S.items=b.items;mirror();render();$("dMenu").close();toast("자동 백업에서 복구했습니다");return}}toast("복구할 자동 백업이 없거나 취소했습니다")}
+function bkLine(){return (fbSyncT?fbSyncT+" · ":"")+"💾 로컬저장"+(LSAVE?" "+new Date(LSAVE).toLocaleTimeString("ko-KR"):"")+" · "+(S.lastBackup?"백업 "+fmtT(S.lastBackup):"백업없음")}
+function restoreBak(){for(const k of ["_bak","_bak2"]){const b=readBak(k);if(b&&b.items&&b.items.length&&confirm("자동 백업("+fmtT(b.t)+", "+b.items.length+"건)으로 복구할까요?
+현재 고객 목록이 이 백업으로 바뀝니다. (↶ 되돌리기 가능)")){const prev=new Set(S.items.map(i=>i.id));S.items=b.items;const cur=new Set(S.items.map(i=>i.id));prev.forEach(id=>{if(!cur.has(id))pend.add(id)});S.items.forEach(i=>{i.ts=Date.now();pend.add(i.id)});mirror();if(DB&&!busy)flush();render();$("dMenu").close();toast("자동 백업에서 복구했습니다");return}}toast("복구할 자동 백업이 없거나 취소했습니다")}
 function backupObj(){return {app:"caremaster",v:2,t:Date.now(),from:S.name||"",name:S.name,sms:S.sms,tm:S.tm,dur:S.dur,buf:S.buf,noDash:S.noDash,items:S.items}}
 function bkName(){const n=new Date();return "caremaster_"+n.getFullYear()+p2(n.getMonth()+1)+p2(n.getDate())+"_"+p2(n.getHours())+p2(n.getMinutes())+(S.name?"_"+S.name:"")+".json"}
 async function shareBackup(){const txt=JSON.stringify(backupObj()),nm=bkName();S.lastBackup=Date.now();mirror();setSync(bkLine());
@@ -488,7 +614,8 @@ async function shareBackup(){const txt=JSON.stringify(backupObj()),nm=bkName();S
 document.addEventListener("visibilitychange",()=>{if(document.hidden){const a=document.activeElement;if(a&&a.blur)a.blur();lsave()}});
 window.addEventListener("pagehide",lsave);
 if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});
-if(!S.items.length){const b=readBak("_bak");if(b&&b.items&&b.items.length&&confirm("저장된 고객 데이터가 비어 있습니다.\n자동 백업("+fmtT(b.t)+", "+b.items.length+"건)으로 복구할까요?")){S.items=b.items;lsave()}}
+if(!S.items.length){const b=readBak("_bak");if(b&&b.items&&b.items.length&&confirm("저장된 고객 데이터가 비어 있습니다.
+자동 백업("+fmtT(b.t)+", "+b.items.length+"건)으로 복구할까요?")){S.items=b.items;lsave()}}
 function goList(){S.mode="list";S.sch="";S.filter="all";S.acct="";S.cat="";S.chkOnly=false;S.q="";$("q").value="";render();scrollTo(0,0)}
 function cpRow(it){const id=it.id;return `<div class="ct" onclick="event.stopPropagation();cpy(${id},'contract')">🔖 ${esc(it.contract)||"계약번호 없음"}</div><div class="cpr"><button onclick="event.stopPropagation();cpy(${id},'contract')">📋 계약번호 복사</button><button class="p" onclick="event.stopPropagation();openNss('${esc(it.contract)}')">📲 전화·주소 붙여넣기</button></div>`}
 function cpy(id,k){const i=find(id),nm={contract:"계약번호",phone:"전화번호",addr:"주소"}[k];let v=k==="contract"?i.contract:k==="phone"?(S.noDash?String(i.phone||"").replace(/\D/g,""):i.phone):i.addr;if(!v){toast(nm+"가 비어 있습니다");return}copy(v,"📋 "+nm+" 복사됨: "+v)}
@@ -504,66 +631,20 @@ function nssSave(next){const L=nssMatch();if(!L.length){toast("계약번호가 �
  if(next){$("nC").value="";$("nP").value="";$("nA").value="";nssFind();$("nC").focus()}else $("dNss").close()}
 let lz=null;
 function lazyR(){clearTimeout(lz);lz=setTimeout(()=>{const a=document.activeElement,t=a&&a.tagName;if(t==="INPUT"||t==="TEXTAREA"||t==="SELECT"){lazyR();return}render()},900)}
-/* ===== 실시간 공유 (Firebase) ===== */
-function jj(i){const o={};Object.keys(i).filter(k=>k!=="ts").sort().forEach(k=>o[k]=i[k]);return JSON.stringify(o)}
-function fbRender(){const a=document.activeElement;if(a&&a.closest&&a.closest("#list")&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))pendingR=true;else render()}
-function fbApply(chs){let chg=false;
- chs.forEach(c=>{if(c.type==="removed"||(c.doc.metadata&&c.doc.metadata.hasPendingWrites))return;
-  const d=c.doc.data(),id=Number(d.id!==undefined?d.id:c.doc.id),loc=S.items.find(i=>i.id===id);
-  if(loc&&SYNCED.has(id)&&jj(loc)!==SYNCED.get(id))return;
-  if(loc&&!SYNCED.has(id)&&(loc.ts||0)>(d.ts||0))return;
-  if(d.del){if(loc){S.items=S.items.filter(i=>i!==loc);chg=true}SYNCED.set(id,"DEL");return}
-  const it=JSON.parse(JSON.stringify(d));
-  if(loc){if(SYNCED.get(id)===jj(it)&&(loc.ts||0)===(it.ts||0))return;Object.keys(loc).forEach(k=>delete loc[k]);Object.assign(loc,it)}else S.items.push(it);
-  SYNCED.set(id,jj(it));chg=true});
- if(chg){S.items.sort((a,b)=>(a.ord||0)-(b.ord||0));LAST=JSON.stringify(S.items);lsave();fbRender()}}
-function schedSync(){if(!FS||FB1)return;clearTimeout(syncT);syncT=setTimeout(fbPush,500)}
-function fbPush(){if(!FS||FB1)return;const cur=new Map(S.items.map(i=>[i.id,i])),w=[];
- cur.forEach((it,id)=>{const j=jj(it);if(SYNCED.get(id)!==j){it.ts=Date.now();w.push([id,JSON.parse(JSON.stringify(it)),j])}});
- SYNCED.forEach((j,id)=>{if(!cur.has(id)&&j!=="DEL")w.push([id,{id,del:true,ts:Date.now()},"DEL"])});
- if(!w.length)return;
- for(let k=0;k<w.length;k+=400){const part=w.slice(k,k+400),b=FS.batch();
-  part.forEach(([id,d])=>b.set(FS.collection("cust").doc(String(id)),d));
-  part.forEach(([id,d,j])=>SYNCED.set(id,j));
-  b.commit().then(()=>fbStat("ok")).catch(e=>{part.forEach(([id,d,j])=>{if(j==="DEL")SYNCED.set(id,"x");else SYNCED.delete(id)});fbStat("err",e)})}
- lsave()}
-function fbErr(e){const c=(e&&(e.code||""))+"",m=(e&&e.message)||String(e);
- if(/invalid-credential|wrong-password|user-not-found|invalid-email/.test(c))return"이메일 또는 비밀번호가 올바르지 않습니다";
- if(/network/.test(c))return"인터넷 연결을 확인하세요";
- if(/permission-denied/.test(c))return"접근 권한이 없습니다(보안 규칙·허용 이메일 확인)";
- if(/operation-not-allowed/.test(c))return"Firebase에서 이메일/비밀번호 로그인을 켜세요";
- if(/too-many-requests/.test(c))return"시도가 너무 많습니다. 잠시 후 다시 시도하세요";
- return m}
-function fbStat(k,e){let t;if(k==="err")t="⚠ 공유 오류: "+fbErr(e);else if(k==="offline")t="📴 오프라인 — 연결되면 자동으로 맞춰집니다";else t="☁ 실시간 공유 중 · "+new Date().toLocaleTimeString("ko-KR",{hour:"numeric",minute:"2-digit"});
- FBST=t;try{$("sync").textContent=bkLine();const f=$("fbSt");if(f)f.textContent=t}catch(x){}}
-function fbParse(t){const o={};String(t||"").replace(/(\w+)\s*:\s*["']([^"']+)["']/g,(m,k,v)=>{o[k]=v;return m});return o.apiKey&&o.projectId?o:null}
-function fbLoad(u){return new Promise((res,rej)=>{if(document.querySelector('script[src="'+u+'"]'))return res();const s=document.createElement("script");s.src=u;s.onload=res;s.onerror=()=>rej(new Error("Firebase를 불러오지 못했습니다. 인터넷 연결을 확인하세요"));document.head.appendChild(s)})}
-async function fbConnect(){const raw=$("fbCfg").value,cfg=fbParse(raw),em=$("fbEm").value.trim();let pw=$("fbPw").value;
- const st=$("fbSt");if(!cfg){st.textContent="❌ Firebase 설정 코드(apiKey, projectId가 들어 있는 부분)를 붙여넣으세요";return}
- try{if(!pw)pw=localStorage.getItem("cm_fb_pw")||""}catch(e){}
- if(!em||!pw){st.textContent="❌ 이메일과 비밀번호를 입력하세요";return}
- try{localStorage.setItem("cm_fb_raw",raw);localStorage.setItem("cm_fb",JSON.stringify(cfg));localStorage.setItem("cm_fb_em",em);localStorage.setItem("cm_fb_pw",pw)}catch(e){}
- await fbStart()}
-async function fbStart(){if(FS)return;let cfg,em,pw;try{cfg=JSON.parse(localStorage.getItem("cm_fb")||"null");em=localStorage.getItem("cm_fb_em")||"";pw=localStorage.getItem("cm_fb_pw")||""}catch(e){}
- if(!cfg||!em||!pw)return;FBST="☁ 연결 중…";try{$("sync").textContent=bkLine();const f=$("fbSt");if(f)f.textContent=FBST}catch(x){}
- try{const V="10.12.2",B="https://www.gstatic.com/firebasejs/"+V+"/";await fbLoad(B+"firebase-app-compat.js");await fbLoad(B+"firebase-auth-compat.js");await fbLoad(B+"firebase-firestore-compat.js");
-  if(!firebase.apps.length)firebase.initializeApp(cfg);FAUTH=firebase.auth();await FAUTH.signInWithEmailAndPassword(em,pw);
-  const fs=firebase.firestore();try{await fs.enablePersistence({synchronizeTabs:true})}catch(e){}
-  FS=fs;FB1=true;SYNCED=new Map();
-  FS.collection("cust").onSnapshot(sn=>{fbApply(sn.docChanges());if(FB1&&(!sn.metadata.fromCache||!navigator.onLine)){FB1=false;fbPush()}fbStat(sn.metadata.fromCache&&!navigator.onLine?"offline":"ok")},e=>fbStat("err",e));
-  toast("☁ 실시간 공유가 연결되었습니다")}catch(e){FS=null;fbStat("err",e)}}
-function fbDisconnect(){if(!confirm("실시간 공유를 끊을까요?\n(이 기기의 데이터는 그대로 남고, 다른 기기와의 자동 동기화만 멈춥니다)"))return;try{["cm_fb","cm_fb_raw","cm_fb_em","cm_fb_pw"].forEach(k=>localStorage.removeItem(k))}catch(e){}try{FAUTH&&FAUTH.signOut()}catch(e){}location.reload()}
-window.addEventListener("online",()=>{if(FS)fbPush()});
-
 function mins(t){const m=String(t||"").match(/^(\d{1,2}):(\d{2})/);return m?+m[1]*60+ +m[2]:null}
 function hm(x){return p2(Math.floor(x/60))+":"+p2(x%60)}
 function span(i){const s=mins(i.time);return s===null?null:[s,s+(+i.dur||S.dur||30)]}
 function sameVisit(a,b){const n=x=>String(x||"").replace(/\s/g,"");return n(a.addr)&&n(a.addr)===n(b.addr)}
 function conflicts(it){const x=span(it);if(!x||!it.date)return[];const buf=S.buf??20;return S.items.filter(o=>o.id!==it.id&&o.date===it.date&&o.st!=="no"&&span(o)&&!sameVisit(it,o)).filter(o=>{const y=span(o);return x[0]<y[1]+buf&&y[0]<x[1]+buf})}
-function freeSlots(d,dur,ex,n,near){const r=[];for(let t=540;t+dur<=1140;t+=15){if(!conflicts({id:ex||-1,date:d,time:hm(t),dur,addr:"\u0000"}).length)r.push(hm(t))}if(near!=null&&near!==undefined)r.sort((a,b)=>Math.abs(mins(a)-near)-Math.abs(mins(b)-near));return r.slice(0,n)}
+function freeSlots(d,dur,ex,n,near){const r=[];for(let t=540;t+dur<=1140;t+=15){if(!conflicts({id:ex||-1,date:d,time:hm(t),dur,addr:" "}).length)r.push(hm(t))}if(near!=null&&near!==undefined)r.sort((a,b)=>Math.abs(mins(a)-near)-Math.abs(mins(b)-near));return r.slice(0,n)}
 function guard(i){const c=conflicts(i);if(!c.length)return true;const f=freeSlots(i.date,+i.dur||S.dur||30,i.id,1,mins(i.time))[0];
- if(f&&confirm("⚠ 일정이 겹칩니다\n"+c.map(o=>o.time+" "+o.name).join(", ")+"\n\n가장 가까운 빈 시간 "+f+" 로 옮길까요?\n[확인]=옮김  [취소]=변경 취소")){i.time=f;return true}
- if(!f)alert("⚠ 일정이 겹치고 그날 빈 시간도 없습니다.\n"+c.map(o=>o.time+" "+o.name).join(", "));return false}
+ if(f&&confirm("⚠ 일정이 겹칩니다
+"+c.map(o=>o.time+" "+o.name).join(", ")+"
+
+가장 가까운 빈 시간 "+f+" 로 옮길까요?
+[확인]=옮김  [취소]=변경 취소")){i.time=f;return true}
+ if(!f)alert("⚠ 일정이 겹치고 그날 빈 시간도 없습니다.
+"+c.map(o=>o.time+" "+o.name).join(", "));return false}
 function updT(id,k,v){const i=find(id),old=i[k];i[k]=v;if(!guard(i)){i[k]=old;toast("겹침으로 변경을 취소했습니다")}if(i.chk)vet(i);put(id);lazyR()}
 function vet(it){const r=[],c=it.contract||"";if(c&&S.items.some(o=>o!==it&&o.contract===c&&dk4(o)!==dk4(it)))r.push("같은 계약번호가 다른 정보로 이미 있음");if(!/^\d{16}$/.test(c))r.push("계약번호 "+c.length+"자리(보통 16자리)");if(!it.name||it.name.length<2||it.name.length>4)r.push("고객명");if(it.time&&mins(it.time)===null)r.push("시간 형식");if(it.date&&!/^\d{2}-\d{2}$/.test(it.date))r.push("날짜 형식");if(!/\d/.test(it.addr||"")||!/(시|구|군)/.test(it.addr||""))r.push("주소");it.chk=r.join(", ")}
 function okChk(id){find(id).chk="";put(id);render()}
@@ -573,16 +654,19 @@ const byT=(a,b)=>(mins(a.time)??9999)-(mins(b.time)??9999);
 function dayItems(d){return S.items.filter(i=>i.date===d&&i.st!=="no").sort(byT)}
 function endT(i){const s=span(i);return s?hm(s[1]):""}
 function dayText(d){const L=dayItems(d),h=["📅 "+d+" 케어 일정 · 케어마스터 "+S.name,"총 "+L.length+"건"+(L.length?" ("+L[0].time+"~"+endT(L[L.length-1])+")":""),""];
- L.forEach((i,n)=>{h.push((n+1)+". "+i.time+"~"+endT(i)+" ["+(i.acct||"")+"] "+(i.name||"이름없음")+(i.phone?" ☎ "+i.phone:""));h.push("   📍 "+(i.addr||"-"));h.push("   🛏 "+(i.product||"-")+(i.contract?" / 계약 "+i.contract:""));h.push("   상태: "+stLab[i.st]+(i.visit?" · 방문 "+i.visit:"")+(i.memo?" · 메모: "+i.memo:"")+(i.sale?" · 판매: "+i.sale:""))});return h.join("\n")}
+ L.forEach((i,n)=>{h.push((n+1)+". "+i.time+"~"+endT(i)+" ["+(i.acct||"")+"] "+(i.name||"이름없음")+(i.phone?" ☎ "+i.phone:""));h.push("   📍 "+(i.addr||"-"));h.push("   🛏 "+(i.product||"-")+(i.contract?" / 계약 "+i.contract:""));h.push("   상태: "+stLab[i.st]+(i.visit?" · 방문 "+i.visit:"")+(i.memo?" · 메모: "+i.memo:"")+(i.sale?" · 판매: "+i.sale:""))});return h.join("
+")}
 async function shareDay(){const t=dayText(S.cd);if(navigator.share){try{await navigator.share({title:S.cd+" 케어 일정",text:t});return}catch(e){if(e&&e.name==="AbortError")return}}copy(t,"일정이 복사되었습니다. 카카오톡에 붙여넣으세요")}
-function brief(d){const L=dayItems(d);if(!L.length)return"🤖 "+d+": 등록된 일정이 없습니다.\n추가 가능 시간: "+freeSlots(d,S.dur||30,null,4).join(" · ");
+function brief(d){const L=dayItems(d);if(!L.length)return"🤖 "+d+": 등록된 일정이 없습니다.
+추가 가능 시간: "+freeSlots(d,S.dur||30,null,4).join(" · ");
  const o=["🤖 비서 브리핑 · "+d],g={};L.forEach(i=>{const k=dong(i.addr)||"주소미확인";(g[k]=g[k]||[]).push(i)});o.push("• 총 "+L.length+"건 · 지역별 "+Object.keys(g).map(k=>k+" "+g[k].length).join(" / "));
  const cf=L.filter(i=>conflicts(i).length);if(cf.length)o.push("• ⚠ 겹침 "+cf.length+"건: "+cf.map(i=>i.time+" "+i.name).join(", "));
  const np=L.filter(i=>!i.phone);if(np.length)o.push("• 전화번호 없음 "+np.length+"건: "+[...new Set(np.map(i=>i.name))].join(", "));
  const un=L.filter(i=>i.st!=="ok");if(un.length)o.push("• 약속 미확정 "+un.length+"건: "+un.map(i=>i.time+" "+i.name+"("+stLab[i.st]+")").join(", "));
  const fl=L.filter(i=>i.chk);if(fl.length)o.push("• ❗정보 확인 필요 "+fl.length+"건(캡처 인식 오류 가능)");
  const sl=L.filter(i=>i.st==="ok"&&!i.sale);if(sl.length)o.push("• 케어 후 렌탈 상담 메모 미입력 "+sl.length+"건");
- const fs=freeSlots(d,S.dur||30,null,4);if(fs.length)o.push("• 추가 가능 시간: "+fs.join(" · "));return o.join("\n")}
+ const fs=freeSlots(d,S.dur||30,null,4);if(fs.length)o.push("• 추가 가능 시간: "+fs.join(" · "));return o.join("
+")}
 function openCal(){const n=new Date();if(!S.cd)S.cd=p2(n.getMonth()+1)+"-"+p2(n.getDate());S.cy=S.cy||n.getFullYear();S.cm=S.cm||n.getMonth()+1;calR();$("dCal").showModal()}
 function calMove(d){S.cm+=d;if(S.cm<1){S.cm=12;S.cy--}if(S.cm>12){S.cm=1;S.cy++}calR()}
 function pickDay(k){S.cd=k;calR()}
@@ -591,40 +675,45 @@ function calR(){$("calT").textContent=S.cy+"년 "+S.cm+"월";const f=new Date(S.
  $("calG").innerHTML=h;const L=dayItems(S.cd);$("calD").innerHTML=`<b>${S.cd} 일정 (${L.length}건)</b>`+L.map(i=>`<div class="ag" onclick="goCard(${i.id})"><span class="tm">${esc(i.time)}~${endT(i)}</span> <b>${esc(i.name)}</b> <span class="badge ac${Math.max(0,ACCTS.indexOf(i.acct))}">${esc(i.acct||"")}</span> <span class="badge ${stCls[i.st]}">${stLab[i.st]}</span>${conflicts(i).length?" ⚠겹침":""}${i.chk?" ❗확인":""}<div style="color:var(--sub);font-size:12px">${esc(i.addr)}</div></div>`).join("");$("calB").textContent=brief(S.cd)}
 function goCard(id){$("dCal").close();S.filter="all";S.acct="";S.chkOnly=false;render();if(S.old)setTimeout(()=>{const e=$("c"+id);if(e)e.scrollIntoView({block:"center"})},60);else openDet(id)}
 function addOnDay(){$("dCal").close();openAdd(S.cd)}
-function openMenu(){try{$("fbCfg").value=localStorage.getItem("cm_fb_raw")||"";$("fbEm").value=localStorage.getItem("cm_fb_em")||"";$("fbPw").value="";$("fbSt").textContent=FBST||"아직 연결되지 않았습니다"}catch(e){}$("sDash").checked=!!S.noDash;$("sDur").value=S.dur||30;$("sBuf").value=S.buf??20;$("sKey").value=gk();$("sMod").value=gm();$("sName").value=S.name;$("sSms").value=S.sms;$("dMenu").showModal()}
+function openMenu(){$("sFb").value=(()=>{try{return localStorage.getItem("cm_fbcfg")||""}catch(e){return""}})();$("sDash").checked=!!S.noDash;$("sDur").value=S.dur||30;$("sBuf").value=S.buf??20;$("sKey").value=gk();$("sMod").value=gm();$("sName").value=S.name;$("sSms").value=S.sms;$("dMenu").showModal()}
 function dl(name,txt,type){const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([txt],{type}));a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},500)}
 function exportJson(){S.lastBackup=Date.now();mirror();setSync(bkLine());dl(bkName(),JSON.stringify(backupObj()),"application/json")}
 function exportCsv(){const h=["순번","날짜","시간","상태","고객명","전화번호","주소","제품명","계약번호","통화횟수","방문일시","메모"];
  const q=v=>'"'+String(v??"").replace(/"/g,'""')+'"';
- dl("caremaster.csv","\ufeff"+[h.map(q).join(",")].concat(S.items.map((i,n)=>[n+1,i.date,i.time,stLab[i.st],i.name,i.phone,i.addr,i.product,i.contract,i.calls||0,i.visit,i.memo].map(q).join(","))).join("\n"),"text/csv")}
+ dl("caremaster.csv","﻿"+[h.map(q).join(",")].concat(S.items.map((i,n)=>[n+1,i.date,i.time,stLab[i.st],i.name,i.phone,i.addr,i.product,i.contract,i.calls||0,i.visit,i.memo].map(q).join(","))).join("
+"),"text/csv")}
 function restore(el){const f=el.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{try{const d=JSON.parse(r.result);if(!Array.isArray(d.items))throw 0;
  const from=d.from||d.name||"상대방";
- if(confirm("받은 파일("+from+", 고객 "+d.items.length+"건)을 합칠까요? (권장)\n\n· 같은 계약번호는 더 최근에 수정한 쪽으로 갱신\n· 내 목록에 없는 고객·일정은 추가\n· 내 이름·문자 문구 설정은 그대로 유지\n\n[취소]를 누르면 다음 단계(덮어쓰기)로 넘어갑니다.")){
+ if(confirm("받은 파일("+from+", 고객 "+d.items.length+"건)을 합칠까요? (권장)
+
+· 같은 계약번호는 더 최근에 수정한 쪽으로 갱신
+· 내 목록에 없는 고객·일정은 추가
+· 내 이름·문자 문구 설정은 그대로 유지
+
+[취소]를 누르면 다음 단계(덮어쓰기)로 넘어갑니다.")){
   const key=i=>i.contract||dk4(i),map=new Map(S.items.map(i=>[key(i),i])),ids=new Set(S.items.map(i=>i.id));let add=0,upd=0;
   d.items.forEach(o=>{const k=key(o),ex=map.get(k);
    if(!ex){const n=Object.assign({},o);if(ids.has(n.id))n.id=Date.now()+Math.floor(Math.random()*99999);ids.add(n.id);S.items.push(n);map.set(k,n);add++;return}
    if((o.ts||0)>(ex.ts||0)){const id=ex.id,ord=ex.ord;Object.assign(ex,o,{id,ord});upd++}
    else["name","phone","addr","memo","date","time","product"].forEach(f=>{if(!ex[f]&&o[f])ex[f]=o[f]})});
-  S.items.forEach((i,n)=>{i.ord=i.ord||n+1});mirror();render();$("dMenu").close();$("dMore").close();
+  S.items.forEach((i,n)=>{i.ord=i.ord||n+1;i.ts=i.ts||Date.now();pend.add(i.id)});mirror();if(DB&&!busy)flush();render();$("dMenu").close();$("dMore").close();
   const cf=S.items.filter(i=>conflicts(i).length).length;
   toast("합치기 완료 · 추가 "+add+" · 갱신 "+upd+(cf?" · ⚠ 시간 겹침 "+cf+"건":""))}
- else if(!confirm("⚠ 현재 데이터를 모두 지우고 파일 내용으로 덮어씁니다.\n파일에 없는 전화번호·메모는 사라집니다. 계속할까요?")){el.value="";return}
- else{["name","sms","tm","dur","buf","noDash"].forEach(k=>{if(d[k]!==undefined)S[k]=d[k]});S.items=d.items;S.items.forEach((i,n)=>{i.ord=i.ord||n+1});save();render();$("dMenu").close();$("dMore").close();toast("덮어쓰기 복원되었습니다")}
+ else if(!confirm("⚠ 현재 데이터를 모두 지우고 파일 내용으로 덮어씁니다.
+파일에 없는 전화번호·메모는 사라집니다. 계속할까요?")){el.value="";return}
+ else{["name","sms","tm","dur","buf","noDash"].forEach(k=>{if(d[k]!==undefined)S[k]=d[k]});const prev=new Set(S.items.map(i=>i.id));S.items=d.items;const cur=new Set(S.items.map(i=>i.id));prev.forEach(id=>{if(!cur.has(id))pend.add(id)});S.items.forEach((i,n)=>{i.ord=i.ord||n+1;i.ts=Date.now();pend.add(i.id)});save();if(DB&&!busy)flush();render();$("dMenu").close();$("dMore").close();toast("덮어쓰기 복원되었습니다")}
  }catch(e){toast("올바른 백업 파일이 아닙니다")}};r.readAsText(f);el.value=""}
 function openReset(){$("rIn").value="";$("dReset").showModal()}
-function doReset(){if($("rIn").value.trim()!=="초기화"){toast("‘초기화’를 정확히 입력하세요");return}if(FS&&!confirm("⚠ 실시간 공유 중입니다.\n모든 기기(스마트폰·PC)의 고객 데이터가 함께 삭제됩니다. 계속할까요?"))return;const ids=S.items.map(i=>i.id);S.items=[];S.filter="all";ids.forEach(i=>pend.add(i));mirror();if(DB&&!busy)flush();render();$("dReset").close();$("dMenu").close();toast("초기화되었습니다")}
+function doReset(){if($("rIn").value.trim()!=="초기화"){toast("‘초기화’를 정확히 입력하세요");return}const ids=S.items.map(i=>i.id);S.items=[];S.filter="all";ids.forEach(i=>pend.add(i));mirror();if(DB&&!busy)flush();render();$("dReset").close();$("dMenu").close();toast("초기화되었습니다")}
 
-/* ===== NSS형 목록 카드 + 캘린더 메인 + 상세 화면 (v2) ===== */
 const ICON_PS='<svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M3 20c0-3.3 2.7-6 6-6 1.2 0 2.3.3 3.2.9"/><circle cx="17" cy="16" r="3"/><path d="M19.2 18.2L22 21"/></svg>';
 let DET={id:null,tab:"basic"},DETH=false;
-/* 일정 판정·필터 */
 function sched(it){return /^\d{2}-\d{2}$/.test(it.date||"")&&mins(it.time)!==null}
 function schOk(it){return !S.sch||(S.sch==="yes"?sched(it):!sched(it))}
 function calMode(){return S.mode!=="list"}
 function dayOk(it){if(!calMode()||S.q)return true;if(S.bucket==="all")return true;if(S.bucket==="none")return !it.date;return it.date===S.cd}
 function renderChips2(){const y=S.items.filter(sched).length,bt="min-height:44px;font-size:13px;border-radius:99px;",st=b=>b?"border:2px solid var(--ok);font-weight:700;":"";
  $("chips").insertAdjacentHTML("beforeend",`<button onclick="S.sch=S.sch==='yes'?'':'yes';render()" style="${bt}color:var(--ok);${st(S.sch==="yes")}">📅 일정잡힘 ${y}</button><button onclick="S.sch=S.sch==='no'?'':'no';render()" style="${bt}${st(S.sch==="no")}">⏳ 일정없음 ${S.items.length-y}</button>`)}
-/* 캘린더 메인 */
 function goCal(){const n=new Date();S.mode="cal";S.bucket="";S.cd=p2(n.getMonth()+1)+"-"+p2(n.getDate());S.cy=n.getFullYear();S.cm=n.getMonth()+1;S.filter="all";S.acct="";S.cat="";S.chkOnly=false;S.sch="";S.q="";$("q").value="";render();scrollTo(0,0)}
 function selDay(k){S.cd=k;S.bucket="";render()}
 function setBk(k){S.bucket=S.bucket===k?"":k;render()}
@@ -648,7 +737,6 @@ function renderCal(){const el=$("calMain");if(!calMode()){el.style.display="none
 <div class="calg2">${g}</div>
 <div class="bk"><button class="${S.bucket==="all"?"on":""}" onclick="setBk('all')">전체 목록 ${S.items.length}</button><button class="${S.bucket==="none"?"on":""}" onclick="setBk('none')">날짜 없음 ${nod}</button></div>
 <div class="dayh"><b>${ttl} · ${cntD}건</b>${(!S.bucket)?`<button onclick="shareDay()">📤 공유</button><button onclick="addOnDay()">＋ 추가</button>`:""}</div>`}
-/* 목록 카드 */
 function cardTap(id){if(SELM){SEL.has(id)?SEL.delete(id):SEL.add(id);render();bcnt();return}openDet(id)}
 function nssCard(it,n){const id=it.id,cf=conflicts(it).length,sep='<i>|</i>',sc=sched(it),ai=Math.max(0,ACCTS.indexOf(it.acct||"목표계정"));
  return `<div class="nc ${sc?"ns":""}" id="c${id}" onclick="cardTap(${id})">
@@ -662,7 +750,6 @@ function nssCard(it,n){const id=it.id,cf=conflicts(it).length,sep='<i>|</i>',sc=
  <div class="nnm"><button class="ibtn" onclick="event.stopPropagation();openNss('${esc(it.contract)}')" aria-label="전화·주소 붙여넣기">${ICON_PS}</button><b>${esc(it.name)||"이름없음"}</b></div>
  <div class="nst"><select class="stsel ${stCls[it.st]}" onclick="event.stopPropagation()" onchange="setSt(${id},this.value)">${["none","ok","wa","re","no"].map(k=>`<option value="${k}" ${it.st===k?"selected":""}>${stLab[k]}</option>`).join("")}</select>${it.calls?sep+`<span>통화 ${it.calls}</span>`:""}${it.hot?sep+"<span>⭐</span>":""}${it.sale?sep+`<span>${esc(it.sale)}</span>`:""}</div>
 </div>`}
-/* 상세 화면: 전화번호·계약번호·상품명·주소·메모·방문예정 */
 function detOpen(){return DET.id!==null&&!$("det").hidden}
 function openDet(id){if(!find(id))return;const was=detOpen();DET.id=id;DET.reset=true;$("det").hidden=false;document.body.style.overflow="hidden";renderDet();
  if(!was){try{history.pushState({det:1},"");DETH=true}catch(e){DETH=false}}}
