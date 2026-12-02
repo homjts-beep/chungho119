@@ -124,6 +124,19 @@ body.lay-edit .laytb button:disabled{opacity:.3}
 .usr-hide{display:none!important}
 body.lay-edit .usr-hide{display:revert!important;opacity:.4}
 body.cust .layoutbtn,body.cust #layBar,body.cust .laytb{display:none!important}
+
+/* 잠깐 이벤트 */
+#evtSec .toggle{margin-top:0;padding-top:0;border-top:0}
+#evtSec .toggle>span:first-child{font-weight:700;font-size:14px}
+.evtt{width:100%;border-collapse:collapse;font-size:12.5px;margin-top:12px}
+.evtt th,.evtt td{padding:7px 4px;border-bottom:1px solid var(--line);text-align:right;font-weight:500}
+.evtt th:first-child,.evtt td:first-child{text-align:left}
+.evtt th{color:var(--sub);font-weight:700;font-size:11.5px}
+.evtt s{color:var(--sub);font-size:11px;margin-right:4px}
+.evtt b{color:var(--brand-text)}
+.evts{margin-top:10px;font-size:12.5px;line-height:1.5}
+.evts .ok{color:var(--brand-text);font-weight:700}
+.evts .no{color:var(--sub)}
 .plans{display:grid;gap:10px}
 #planSec summary{cursor:pointer;list-style:none;display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:14px;font-weight:700;color:var(--sub)}
 #planSec summary::-webkit-details-marker{display:none}
@@ -354,6 +367,16 @@ body.cust .apply{background:var(--cta);color:var(--cta-ink)}
   <div id="calcTop"></div>
 
   <div class="refund" role="note">14일 이내 교환 및 환불 가능!</div>
+  <section class="sec staff" id="evtSec">
+    <label class="toggle" id="evtRow">
+      <span>🎁 잠깐 이벤트 · 기존 고객 추가 렌탈<small>24개월 미만 매트리스 렌탈 사용 고객 한정 · 듀얼드림/듀얼코지 · FBT/FS</small></span>
+      <span class="sw"><input type="checkbox" id="evt"><i></i></span>
+    </label>
+    <div id="evtBox" hidden>
+      <table class="evtt" id="evtTbl"></table>
+      <div class="evts" id="evtStat"></div>
+    </div>
+  </section>
   <section class="sec">
     <h2>계약 기간</h2>
     <div class="seg c2" id="term"></div>
@@ -612,6 +635,7 @@ body.cust .apply{background:var(--cta);color:var(--cta-ink)}
     care = care === undefined ? S.care : care;
     rate = rate === undefined ? S.rate : rate;
     if (isHeat(model)) return row[CARE_ORDER.indexOf(care)];   /* 온열: 최종가격만 */
+    if (rate === 3 && evtMatOk(size, care, model)) return EVT.mat[S.term][size];
     return row[CARE_ORDER.indexOf(care) * 4 + rate] || 0;
   }
   function sizePriceTxt(k){
@@ -632,6 +656,17 @@ body.cust .apply{background:var(--cta);color:var(--cta-ink)}
     if (isHeat(S.model) || isNoMat(S.model)){ S.rate = 3; S.matStep = -1; }
     if (topStep(S.model) === 2){ if (S.rate === 3){ S.rate = 2; S.autoRate = true; } if (S.matStep > 2) S.matStep = 2; }
     else if (S.autoRate && S.rate === 2 && S.matStep < 0){ S.rate = 3; S.autoRate = false; }
+  }
+  /* 잠깐 이벤트 (기존 고객 추가 렌탈): 24개월 미만 매트리스 렌탈 사용 고객 한정 · SS 사이즈 기준 가격만 공지됨
+     매트리스는 점검 4개월 · 최종가격 단계, 프레임은 점검 없음 */
+  var EVT = {mat:{6:{SS:19900}, 7:{SS:17900}}, fr:{fbt:{6:{SS:15900}, 7:{SS:13900}}, fs:{6:{SS:11900}, 7:{SS:10900}}}};
+  var EVT_MODELS = ['듀얼드림', '듀얼코지'];
+  function evtMatOk(size, care, model){
+    model = model || S.model; care = care === undefined ? S.care : care;
+    return !!(S.evt && EVT_MODELS.indexOf(model) >= 0 && care === 4 && EVT.mat[S.term] && EVT.mat[S.term][size]);
+  }
+  function evtFrOk(size){
+    return !!(S.evt && S.frame && S.frame !== 'none' && EVT.fr[S.frame] && EVT.fr[S.frame][S.term] && EVT.fr[S.frame][S.term][size]);
   }
   var FRAMES = [
     {id:'fbt', name:'FBT프레임'},
@@ -714,7 +749,7 @@ body.cust .apply{background:var(--cta);color:var(--cta-ink)}
       (r.ext ? '<div class="cn-n">카드 혜택기간(최대 ' + c.months + '개월) 종료 후에도 할인카드로 변경하시면 동일한 할인이 계속 적용됩니다.</div>' : '');
   }
 
-  var S = {matStep:-1, lump:false, pay:'card', scope:'first', showNC:false, cardsAll:false, show:{normal:false, save:false, total:false}, model:'듀얼드림', fabric:'allergy', care:4, rate:3, term:6, size:'Q', frame:'fbt', card:0, tier:0, promo:true, incBiz:true, incNo:true};
+  var S = {matStep:-1, lump:false, pay:'card', scope:'first', showNC:false, cardsAll:false, show:{normal:false, save:false, total:false}, model:'듀얼드림', fabric:'allergy', evt:false, care:4, rate:3, term:6, size:'Q', frame:'fbt', card:0, tier:0, promo:true, incBiz:true, incNo:true};
   var $ = function(id){return document.getElementById(id)};
   var won = function(n){return Math.round(n).toLocaleString('ko-KR')};
 
@@ -735,6 +770,10 @@ body.cust .apply{background:var(--cta);color:var(--cta-ink)}
     var p = PRICE[S.term], N = S.term * 12;
     var mat = (S.matStep >= 0) ? matPrice(S.size, undefined, S.matStep) : matPrice(S.size);
     var frame = (S.frame === 'none' || !p[S.frame][S.size]) ? 0 : p[S.frame][S.size];
+    var rEff = S.matStep >= 0 ? S.matStep : S.rate;
+    var evtM = !isNoMat(S.model) && rEff === 3 && evtMatOk(S.size, S.care), matWas = evtM ? matPrice(S.size, undefined, 2) : 0;
+    var evtF = frame > 0 && evtFrOk(S.size), frameWas = frame;
+    if (evtF) frame = EVT.fr[S.frame][S.term][S.size];
     var base = mat + frame;
     var card = CARDS[S.card], t = card.tiers[S.tier];
     var cap = isNoMat(S.model) ? base : Infinity;
@@ -762,7 +801,7 @@ body.cust .apply{background:var(--cta);color:var(--cta-ink)}
       totalDisc += ld * (N - benefit); ext = ld > 0;
     }
     var normal = base * N;
-    return {N:N, mat:mat, frame:frame, base:base, disc:disc, monthly:Math.max(base - disc, 0),
+    return {evtM:evtM, evtF:evtF, matWas:matWas, frameWas:evtF ? frameWas : 0, N:N, mat:mat, frame:frame, base:base, disc:disc, monthly:Math.max(base - disc, 0),
             stages:stages, totalDisc:totalDisc, normal:normal, total:normal - totalDisc, card:card, tier:t, ext:ext, benefit:benefit, issue:(S.pay === 'base')};
   }
 
@@ -926,21 +965,22 @@ body.cust .apply{background:var(--cta);color:var(--cta-ink)}
     $('rateNote').hidden = !isHeat(S.model);
     buttons($('frame'), FRAMES.map(function(f){
         var pr = f.id==='none' ? 0 : (PRICE[S.term][f.id][S.size] || 0);
-        return {v:f.id,b:f.name,s:f.id==='none'?'0원':(pr?won(pr)+'원':'가격 없음')};
+        var ev = (pr && S.evt && EVT.fr[f.id] && EVT.fr[f.id][S.term] && EVT.fr[f.id][S.term][S.size]) || 0;
+        return {v:f.id,b:f.name,s:f.id==='none'?'0원':(ev ? '<s style="opacity:.55">' + won(pr) + '</s> ' + won(ev) + '원 · 이벤트' : (pr?won(pr)+'원':'가격 없음'))};
       }),
       function(i){return i.v===S.frame}, function(i){S.frame=i.v;render()}, 'long');
     Array.prototype.forEach.call($('frame').children, function(b, idx){ var f = FRAMES[idx]; if (f.id !== 'none' && !PRICE[S.term][f.id][S.size]) b.disabled = true; if (f.id === 'none' && isNoMat(S.model)) b.disabled = true; });
     renderCards();
 
-    $('rLab').textContent = S.term + '년 · ' + mdl(S.model, S.fabric) + ' ' + S.size + ' · ' + careL(S.model, S.care) + ' · ' + fname + ' · ' + payLabel(r);
+    $('rLab').textContent = S.term + '년 · ' + mdl(S.model, S.fabric) + ' ' + S.size + ' · ' + careL(S.model, S.care) + ' · ' + fname + ' · ' + payLabel(r) + ((r.evtM || r.evtF) ? ' · 기존고객 이벤트' : '');
     $('rMonthly').textContent = won(r.monthly);
     $('rPill').textContent = '월 ' + won(r.disc) + (r.card.any ? '원 이상 할인' : '원 할인');
     $('rPill').style.display = r.disc > 0 ? '' : 'none';
-    $('rMat').textContent = won(r.mat) + '원';
-    $('rMatL').textContent = '매트리스 · ' + mdl(S.model, S.fabric) + ' (' + CARE_L[S.care] + ')';
+    $('rMat').textContent = won(r.mat) + '원' + (r.evtM ? ' (이벤트가)' : '');
+    $('rMatL').textContent = '매트리스 · ' + mdl(S.model, S.fabric) + ' (' + CARE_L[S.care] + ')' + (r.evtM ? ' · 이벤트가' : '');
     renderMatStep(r);
-    renderDeadline();
-    $('rFrame').textContent = won(r.frame) + '원';
+    renderDeadline(); renderEvt(r);
+    $('rFrame').textContent = won(r.frame) + '원' + (r.evtF ? ' (이벤트가)' : '');
     $('rBase').textContent = won(r.base) + '원';
     $('rDisc').textContent = '−' + won(r.disc) + '원';
 
@@ -1044,7 +1084,7 @@ body.cust .apply{background:var(--cta);color:var(--cta-ink)}
       (isNoMat(S.model) ? '· 매트리스: 없음 (프레임만 구매 · ' + S.size + ')' : '· 매트리스: ' + mdl(S.model, S.fabric) + ' ' + S.size + ' (' + CARE_L[S.care] + ') ' + won(r.mat) + '원'),
       '· 프레임: ' + fname + (r.frame ? ' ' + won(r.frame) + '원' : ''),
       '· 정상 월 렌탈료: ' + won(r.base) + '원',
-      payLine(r),
+      payLine(r) + ((r.evtM || r.evtF) ? '\n· 이벤트: 기존 고객(24개월 미만 매트리스 렌탈 사용) 추가 렌탈 이벤트가 적용' : ''),
       '▶ 월 렌탈료 ' + won(r.monthly) + '원 (하루 약 ' + won(dayCost(r.monthly)) + '원)',
       (S.lump && lumpFor(S.model, S.size) ? '▶ 일시불 특별혜택가 ' + won(lumpFor(S.model, S.size)[1]) + '원 (정상가 ' + won(lumpFor(S.model, S.size)[0]) + '원)' : null),
       (S.show.normal ? '▶ 할인 전 총액 ' + won(r.normal) + '원' : null),
@@ -1226,6 +1266,33 @@ body.cust .apply{background:var(--cta);color:var(--cta-ink)}
     return out;
   }
   /* 프로모션 마감 표시 (12월 프로모션: 2026.12.01~12.31) */
+
+  /* 잠깐 이벤트: 켜면 이벤트 대상 구성(듀얼드림/코지 · SS · 4개월 점검 · 최종가격, FBT/FS)으로 맞춤 */
+  function renderEvt(r){
+    var on = !!S.evt; $('evt').checked = on; $('evtBox').hidden = !on;
+    if (!on) return;
+    var rows = '<tr><th>상품 (SS 사이즈)</th><th>6년</th><th>7년</th></tr>';
+    function was(t, k){ return k === 'mat' ? MAT[t].dual.SS[2] : PRICE[t][k].SS; }
+    rows += '<tr><td>듀얼 드림 · 듀얼 코지<br><small>매트리스 · 4개월 점검</small></td>' + [6, 7].map(function(t){ return '<td><s>' + won(was(t, 'mat')) + '</s><b>' + won(EVT.mat[t].SS) + '원</b></td>'; }).join('') + '</tr>';
+    [['fbt', 'FBT 프레임'], ['fs', '미니멀 FS 프레임']].forEach(function(f){
+      rows += '<tr><td>' + f[1] + '</td>' + [6, 7].map(function(t){ return '<td><s>' + won(was(t, f[0])) + '</s><b>' + won(EVT.fr[f[0]][t].SS) + '원</b></td>'; }).join('') + '</tr>';
+    });
+    $('evtTbl').innerHTML = rows;
+    var m = r.evtM, f = r.evtF;
+    $('evtStat').innerHTML =
+      '<div class="' + (m ? 'ok' : 'no') + '">' + (m ? '✔ 매트리스 이벤트가 적용 중' : '– 매트리스: 듀얼드림·듀얼코지 / SS / 4개월 점검 / 최종가격에서만 적용') + '</div>' +
+      '<div class="' + (f ? 'ok' : 'no') + '">' + (f ? '✔ 프레임 이벤트가 적용 중' : '– 프레임: FBT·FS / SS 사이즈에서만 적용') + '</div>';
+  }
+  $('evt').onchange = function(){
+    S.evt = this.checked;
+    if (S.evt){
+      if (EVT_MODELS.indexOf(S.model) < 0) S.model = '듀얼드림';
+      S.size = 'SS'; S.care = 4; S.rate = 3; S.matStep = -1; S.autoRate = false;
+      if (S.term === 5) S.term = 6;
+      if (S.frame !== 'fbt' && S.frame !== 'fs' && S.frame !== 'none') S.frame = 'fbt';
+    }
+    fixSize(); render();
+  };
   function renderDeadline(){
     var el = $('rDeadline'), now = new Date();
     var on = promoOn() && now.getFullYear() === 2026 && now.getMonth() === 11;
@@ -1608,8 +1675,8 @@ body.cust .apply{background:var(--cta);color:var(--cta-ink)}
     ctx.globalAlpha = 1;
 
     var rows = [['계약기간', S.term + '년 (' + r.N + '개월)']];
-    if (!isNoMat(S.model)) rows.push(['매트리스', won(r.mat) + '원', mdl(S.model, S.fabric) + ' · ' + S.size + ' · ' + CARE_L[S.care]]);
-    if (r.frame > 0) rows.push(['프레임', won(r.frame) + '원', isNoMat(S.model) ? fname + ' · ' + S.size : fname]);
+    if (!isNoMat(S.model)) rows.push(['매트리스', won(r.mat) + '원', mdl(S.model, S.fabric) + ' · ' + S.size + ' · ' + CARE_L[S.care] + (r.evtM ? ' · 이벤트가 (정상 ' + won(r.matWas) + '원)' : '')]);
+    if (r.frame > 0) rows.push(['프레임', won(r.frame) + '원', (isNoMat(S.model) ? fname + ' · ' + S.size : fname) + (r.evtF ? ' · 이벤트가 (정상 ' + won(r.frameWas) + '원)' : '')]);
     rows.push(['정상 월 렌탈료', won(r.base) + '원']);
     if (discOn()) rows.push([S.pay === 'base' ? '카드 기본할인' : '제휴카드 할인', '−' + won(r.disc) + (r.card.any ? '원 이상' : '원'), r.card.any ? '카드사별 ' + BASE_S : r.card.name + ' · 전월 ' + r.tier[0] + '만원 이상']);
     else rows.push(['결제 방식', S.pay === 'bank' ? '계좌 자동이체' : '카드 할인 없음']);
@@ -1696,6 +1763,7 @@ body.cust .apply{background:var(--cta);color:var(--cta-ink)}
     var notes = discOn() ? ['카드 할인은 전월 실적 충족 시 적용되며, 할인 기간은 최대 ' + Math.min(r.card.months, r.N) + '개월입니다.' + (r.ext ? ' 종료 후 할인카드로 변경하시면 동일한 할인이 계속 적용됩니다.' : '') + (r.card.any ? ' 카드 연회비는 카드사별로 다릅니다.' : ' 카드 연회비는 ' + r.card.fee + '입니다.')] : [];
     if (discOn() && r.card.any) notes.push('사용 중인 카드로 청호나이스 추가카드를 발급하시면 카드사에 따라 월 ' + BASE_S + ' 할인되며, 본 견적은 최소 할인(월 ' + BASE_MIN.toLocaleString('ko-KR') + '원) 기준입니다. 발급 카드부터 할인금액이 변동될 수 있습니다.');
     if (promoOn()) notes.push('추가할인은 12월 프로모션(2026.12.01~12.31) 한정 혜택이며, 기간이 바뀌면 달라질 수 있습니다. 직전 6개월 해당 카드사 무실적자 대상이며 렌탈료 카드이체 등록이 필수입니다.');
+    if (r.evtM || r.evtF) notes.push('기존 고객 추가 렌탈 이벤트가는 24개월 미만 매트리스 렌탈을 사용 중인 고객이 추가로 렌탈하는 경우에만 적용되며, 이벤트 기간과 조건은 변경될 수 있습니다.');
     notes.push('본 견적은 안내용이며 실제 계약 조건과 다를 수 있습니다.');
     notes.forEach(function(n){
       wrapText(ctx, '· ' + n, CW - 40).forEach(function(l){ ctx.fillText(l, X + 20, ny); ny += 36; });
@@ -1706,8 +1774,8 @@ body.cust .apply{background:var(--cta);color:var(--cta-ink)}
   /* 다건 견적서: 담은 침대를 한 장에 (침대마다 카드 1개) */
   function drawItemCard(ctx, y, n, it, r, F, X, CW, IX, IR){
     var rows = [['계약기간', it.term + '년 (' + r.N + '개월)', careL(it.model, it.care)]];
-    if (!isNoMat(it.model)) rows.push(['매트리스', won(r.mat) + '원', mdl(it.model, it.fabric) + ' · ' + it.size]);
-    if (r.frame > 0) rows.push(['프레임', won(r.frame) + '원', isNoMat(it.model) ? frameName(it.frame) + ' · ' + it.size : frameName(it.frame)]);
+    if (!isNoMat(it.model)) rows.push(['매트리스', won(r.mat) + '원', mdl(it.model, it.fabric) + ' · ' + it.size + (r.evtM ? ' · 이벤트가' : '')]);
+    if (r.frame > 0) rows.push(['프레임', won(r.frame) + '원', (isNoMat(it.model) ? frameName(it.frame) + ' · ' + it.size : frameName(it.frame)) + (r.evtF ? ' · 이벤트가' : '')]);
     rows.push(['정상 월 렌탈료', won(r.base) + '원']);
     if (r.disc > 0) rows.push([it.pay === 'base' ? '카드 기본할인' : '제휴카드 할인', '−' + won(r.disc) + (r.card.any ? '원 이상' : '원'), r.card.any ? '카드사별 ' + BASE_S : r.card.name + ' · 전월 ' + r.tier[0] + '만원 이상']);
     else rows.push(['결제 방식', it.pay === 'bank' ? '계좌 자동이체' : '카드 할인 없음']);
@@ -1808,6 +1876,7 @@ body.cust .apply{background:var(--cta);color:var(--cta-ink)}
     if (anyDisc) notes.push('카드 할인은 전월 실적 충족 시 적용되며, 카드는 침대마다 1개씩 등록됩니다. 카드 혜택기간(최대 ' + Math.max.apply(null, items.map(function(x){ return x.r.benefit; })) + '개월) 종료 후에도 할인카드로 변경하시면 동일한 할인이 계속 적용됩니다.');
     if (anyPromo) notes.push('추가할인은 12월 프로모션(2026.12.01~12.31) 한정 혜택이며, 기간이 바뀌면 달라질 수 있습니다. 직전 6개월 해당 카드사 무실적자 대상이며 렌탈료 카드이체 등록이 필수입니다.');
     if (S.incNo && anyDisc){ var tb = 0, tm = 0; items.forEach(function(x){ tb += x.r.base; tm += x.r.monthly; }); notes.push('카드할인을 받지 않으면 합계 월 ' + won(tb) + '원입니다. (할인 적용 시 월 ' + won(tm) + '원, 월 ' + won(tb - tm) + '원 차이)'); }
+    if (items.some(function(x){ return x.r.evtM || x.r.evtF; })) notes.push('기존 고객 추가 렌탈 이벤트가는 24개월 미만 매트리스 렌탈을 사용 중인 고객이 추가로 렌탈하는 경우에만 적용되며, 이벤트 기간과 조건은 변경될 수 있습니다.');
     notes.push('본 견적은 안내용이며 실제 계약 조건과 다를 수 있습니다.');
     notes.forEach(function(n){
       wrapText(ctx, '· ' + n, CW - 40).forEach(function(l){ ctx.fillText(l, X + 20, ny); ny += 36; });
@@ -1938,7 +2007,7 @@ body.cust .apply{background:var(--cta);color:var(--cta-ink)}
 
   /* 2대 이상 렌탈: 담기 · 합계 · 추천 조합 */
   var CART = [];
-  function snap(){ return {term:S.term, model:S.model, fabric:S.fabric, size:S.size, care:S.care, frame:S.frame, pay:S.pay, card:S.card, tier:S.tier, promo:S.promo, rate:S.rate}; }
+  function snap(){ return {term:S.term, model:S.model, fabric:S.fabric, evt:S.evt, size:S.size, care:S.care, frame:S.frame, pay:S.pay, card:S.card, tier:S.tier, promo:S.promo, rate:S.rate}; }
   function withS(cfg, fn){ var bak = S; S = Object.assign({}, S, cfg, {matStep:-1}); try { return fn(); } finally { S = bak; } }
   /* 침대마다 자기 카드 1개로 계산 */
   function itemCalc(item){ return withS(Object.assign({}, item), calc); }
@@ -2068,6 +2137,7 @@ body.cust .apply{background:var(--cta);color:var(--cta-ink)}
       {k:'hero',  n:'7단계 케어서비스', els:[q('.hero')]},
       {k:'vlib',  n:'고객 고민 영상', els:[q('#vlib')]},
       {k:'refund',n:'환불 안내 · 계산 시작점', els:[q('#calcTop'), q('.refund')]},
+      {k:'evt',   n:'잠깐 이벤트', els:[q('#evtSec')]},
       {k:'term',  n:'계약 기간', els:[sec('term')]},
       {k:'model', n:'매트리스 모델', els:[sec('model')]},
       {k:'size',  n:'사이즈', els:[sec('size')]},
@@ -2088,7 +2158,7 @@ body.cust .apply{background:var(--cta);color:var(--cta-ink)}
       var v = JSON.parse(localStorage.getItem(K) || 'null');
       if (v){
         var ord = (v.order || []).filter(function(k){ return BY[k]; });
-        DEF.forEach(function(b){ if (ord.indexOf(b.k) < 0) ord.push(b.k); });
+        DEF.forEach(function(b, di){ if (ord.indexOf(b.k) < 0){ var pk = di > 0 ? DEF[di - 1].k : null, pi = pk ? ord.indexOf(pk) : -1; ord.splice(pi + 1, 0, b.k); } });
         st.order = ord; st.hide = (v.hide || []).filter(function(k){ return BY[k]; });
         st.fold = (v.fold || []).filter(function(k){ return BY[k]; }); st.planOpen = !!v.planOpen;
       }
